@@ -1,0 +1,377 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>MPCC Visualization</title>
+    <script src="https://cdn.plot.ly/plotly-2.27.0.min.js"></script>
+    <style>
+        body {
+            font-family: sans-serif;
+            margin: 0;
+            padding: 20px;
+            background: #f0f0f0;
+        }
+
+        .container {
+            max-width: 1200px;
+            margin: 0 auto;
+        }
+
+        .card {
+            background: white;
+            padding: 20px;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
+            margin-bottom: 20px;
+        }
+
+        h1,
+        h2 {
+            color: #333;
+        }
+
+        .plot-main {
+            width: 100%;
+            height: 600px;
+        }
+
+        .plots-horizontal {
+            display: flex;
+            gap: 20px;
+        }
+
+        .plot-small {
+            width: 100%;
+            height: 300px;
+        }
+
+        #status {
+            padding: 10px;
+            background: #e0e0e0;
+            border-radius: 4px;
+            margin-bottom: 20px;
+        }
+
+        button {
+            padding: 10px 20px;
+            background: #007bff;
+            color: white;
+            border: none;
+            border-radius: 4px;
+            cursor: pointer;
+        }
+
+        button:hover {
+            background: #0056b3;
+        }
+
+        .controls {
+            position: sticky;
+            top: 0;
+            background: white;
+            padding: 15px 20px;
+            z-index: 1000;
+            border-bottom: 2px solid #ddd;
+            margin-bottom: 20px;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            box-shadow: 0 2px 4px rgba(0, 0, 0, 0.05);
+        }
+
+        input[type="range"] {
+            flex-grow: 1;
+        }
+    </style>
+</head>
+
+<body>
+    <div class="container">
+        <h1>MPCC Visualization</h1>
+        <div id="status">Loading data...</div>
+
+        <div class="controls">
+            <button id="play-btn">Play</button>
+            <input type="range" id="time-slider" min="0" max="100" value="0">
+            <span id="time-display">0</span>
+            <label for="speed-slider" style="margin-left: 20px;">Speed:</label>
+            <input type="range" id="speed-slider" min="1" max="50" value="10" style="flex-grow: 0; width: 100px;">
+            <span id="speed-display">1.0x</span>
+        </div>
+
+        <div class="card">
+            <h2>Track & Trajectory</h2>
+            <div class="plots-horizontal">
+                <div id="plot-xy" class="plot-main"></div>
+                <div id="plot-local" class="plot-main"></div>
+            </div>
+        </div>
+
+        <div id="plots-container" class="states-grid">
+            <!-- Plots will be dynamically inserted here or explicitly defined -->
+            <div class="card">
+                <div id="plot-phi" class="plot-small"></div>
+            </div>
+            <div class="card">
+                <div id="plot-vx" class="plot-small"></div>
+            </div>
+            <div class="card">
+                <div id="plot-vy" class="plot-small"></div>
+            </div>
+            <div class="card">
+                <div id="plot-r" class="plot-small"></div>
+            </div>
+            <div class="card">
+                <div id="plot-s" class="plot-small"></div>
+            </div>
+            <div class="card">
+                <div id="plot-D" class="plot-small"></div>
+            </div>
+            <div class="card">
+                <div id="plot-B" class="plot-small"></div>
+            </div>
+            <div class="card">
+                <div id="plot-delta" class="plot-small"></div>
+            </div>
+            <div class="card">
+                <div id="plot-vs" class="plot-small"></div>
+            </div>
+            <div class="card">
+                <div id="plot-dD" class="plot-small"></div>
+            </div>
+            <div class="card">
+                <div id="plot-dB" class="plot-small"></div>
+            </div>
+            <div class="card">
+                <div id="plot-dDelta" class="plot-small"></div>
+            </div>
+            <div class="card">
+                <div id="plot-dVs" class="plot-small"></div>
+            </div>
+            <div class="card">
+                <div id="plot-kappa" class="plot-small"></div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        let rawData = null;
+        let isPlaying = false;
+        let animationFrame = null;
+        let currentIndex = 0;
+
+        async function fetchData() {
+            try {
+                const response = await fetch('/data');
+                rawData = await response.json();
+                document.getElementById('status').innerText = 'Data loaded. Ready.';
+                initPlots();
+            } catch (error) {
+                document.getElementById('status').innerText = 'Error loading data: ' + error;
+            }
+        }
+
+        function createPlot(id, title, x, y, name, horizonY) {
+            const traceMain = {
+                x: x,
+                y: y,
+                name: name,
+                line: { color: '#007bff' }
+            };
+            const traceHorizon = {
+                x: x.slice(0, horizonY.length), // Temporary X for horizon, will be updated
+                y: horizonY,
+                name: 'Horizon',
+                line: { color: 'green', dash: 'dash' }
+            };
+            const markerCurrent = {
+                x: [x[0]],
+                y: [y[0]],
+                mode: 'markers',
+                name: 'Current',
+                marker: { size: 10, color: 'magenta' }
+            };
+
+            const traces = [traceMain, traceHorizon, markerCurrent];
+            if (name === 'vx') {
+                const markerTerminal = {
+                    x: [0],
+                    y: [0],
+                    mode: 'markers',
+                    name: 'Terminal Constraint',
+                    marker: { size: 10, color: 'red', symbol: 'x' }
+                };
+                traces.push(markerTerminal);
+            }
+
+            Plotly.newPlot(id, traces, {
+                title: title,
+                margin: { l: 40, r: 20, t: 40, b: 30 },
+                xaxis: { title: 'step' },
+                showlegend: false
+            });
+        }
+
+        function initPlots() {
+            if (!rawData) return;
+
+            const track = rawData.track;
+            const log = rawData.log;
+
+            // XY Plot
+            const traceCenter = { x: track.X, y: track.Y, mode: 'lines', name: 'Center', line: { color: 'red', dash: 'dash' } };
+            const traceInner = { x: track.X_inner, y: track.Y_inner, mode: 'lines', name: 'Inner', line: { color: 'black' } };
+            const traceOuter = { x: track.X_outer, y: track.Y_outer, mode: 'lines', name: 'Outer', line: { color: 'black' } };
+
+            const trajX = log.map(step => step.x);
+            const trajY = log.map(step => step.y);
+            const traceTraj = { x: trajX, y: trajY, mode: 'lines', name: 'Trajectory', line: { color: 'blue' } };
+
+            // Car Marker
+            const carMarker = {
+                x: [trajX[0]], y: [trajY[0]], mode: 'markers+text', name: 'Car',
+                marker: { size: 10, color: 'magenta' },
+                text: ['Car'], textposition: 'top center'
+            };
+
+            // Horizon
+            const horizonX = log[0].horizon_x;
+            const horizonY = log[0].horizon_y;
+            const traceHorizon = { x: horizonX, y: horizonY, mode: 'lines', name: 'Horizon', line: { color: 'green' } };
+
+            const layoutXY = {
+                title: 'XY Trajectory',
+                xaxis: { title: 'X [m]', scaleanchor: 'y', scaleratio: 1 },
+                yaxis: { title: 'Y [m]' },
+                hovermode: 'closest'
+            };
+
+            Plotly.newPlot('plot-xy', [traceCenter, traceInner, traceOuter, traceTraj, traceHorizon, carMarker], layoutXY);
+
+            // Local View Plot
+            const layoutLocal = JSON.parse(JSON.stringify(layoutXY));
+            layoutLocal.title = 'Local View (Horizon)';
+            Plotly.newPlot('plot-local', [traceCenter, traceInner, traceOuter, traceTraj, traceHorizon, carMarker], layoutLocal);
+
+            // Individual Plots
+            const steps = log.map((_, i) => i);
+            const stateNames = ['phi', 'vx', 'vy', 'r', 's', 'D', 'B', 'delta', 'vs', 'kappa'];
+            const inputNames = ['dD', 'dB', 'dDelta', 'dVs'];
+
+            stateNames.forEach(name => {
+                createPlot(`plot-${name}`, `State: ${name}`, steps, log.map(s => s[name]), name, log[0][`horizon_${name}`]);
+            });
+
+            inputNames.forEach(name => {
+                createPlot(`plot-${name}`, `Input: ${name}`, steps, log.map(s => s[name]), name, log[0][`horizon_${name}`]);
+            });
+
+            // Slider setup
+            const slider = document.getElementById('time-slider');
+            slider.max = log.length - 1;
+            slider.oninput = function () {
+                currentIndex = parseInt(this.value);
+                updateFrame(currentIndex);
+            };
+
+            document.getElementById('play-btn').onclick = togglePlay;
+        }
+
+        function updateFrame(index) {
+            if (!rawData) return;
+            const log = rawData.log;
+            if (index >= log.length) index = log.length - 1;
+
+            const step = log[index];
+            document.getElementById('time-display').innerText = index;
+            document.getElementById('time-slider').value = index;
+
+            // Zoomed Out View (Full History)
+            const fullHistorySteps = log.slice(0, index + 1);
+            const fullX = fullHistorySteps.map(s => s.x);
+            const fullY = fullHistorySteps.map(s => s.y);
+
+            const updateXY = {
+                x: [fullX, [step.x], step.horizon_x],
+                y: [fullY, [step.y], step.horizon_y]
+            };
+            const tracesXY = [3, 5, 4];
+            Plotly.update('plot-xy', updateXY, {}, tracesXY);
+
+            // Zoomed In View (Last 100 Steps)
+            const xMin = Math.min(...step.horizon_x);
+            const xMax = Math.max(...step.horizon_x);
+            const yMin = Math.min(...step.horizon_y);
+            const yMax = Math.max(...step.horizon_y);
+            const xCenter = (xMax + xMin) / 2;
+            const yCenter = (yMax + yMin) / 2;
+            const span = Math.max((xMax - xMin) * 1.2, (yMax - yMin) * 1.2, 15.0) / 2.0;
+            const layoutUpdateLocal = {
+                'xaxis.range': [xCenter - span, xCenter + span],
+                'yaxis.range': [yCenter - span, yCenter + span]
+            };
+
+            const tailStart = Math.max(0, index - 100);
+            const tailSteps = log.slice(tailStart, index + 1);
+            const tailX = tailSteps.map(s => s.x);
+            const tailY = tailSteps.map(s => s.y);
+
+            const updateLocal = {
+                x: [tailX, [step.x], step.horizon_x],
+                y: [tailY, [step.y], step.horizon_y]
+            };
+            const tracesLocal = [3, 5, 4];
+
+            Plotly.update('plot-local', updateLocal, layoutUpdateLocal, tracesLocal);
+
+            // Update Individual Plots
+            const stateNames = ['phi', 'vx', 'vy', 'r', 's', 'D', 'B', 'delta', 'vs', 'kappa'];
+            const inputNames = ['dD', 'dB', 'dDelta', 'dVs'];
+            const names = [...stateNames, ...inputNames];
+
+            names.forEach(name => {
+                const horizonX = Array.from({ length: step[`horizon_${name}`].length }, (_, i) => index + i);
+                const update = {
+                    x: [horizonX, [index]],
+                    y: [step[`horizon_${name}`], [step[name]]]
+                };
+                const tracesToUpdate = [1, 2];
+                if (name === 'vx') {
+                    update.x.push([index + step.horizon_vx.length - 1]);
+                    update.y.push([step.terminal_vx_constraint]);
+                    tracesToUpdate.push(3);
+                }
+                Plotly.update(`plot-${name}`, update, {}, tracesToUpdate);
+            });
+        }
+
+        function togglePlay() {
+            isPlaying = !isPlaying;
+            const btn = document.getElementById('play-btn');
+            btn.innerText = isPlaying ? 'Pause' : 'Play';
+            if (isPlaying) animate();
+        }
+
+        function animate() {
+            if (!isPlaying) return;
+            currentIndex++;
+            if (currentIndex >= rawData.log.length) {
+                currentIndex = 0;
+            }
+            updateFrame(currentIndex);
+
+            const speed = parseFloat(document.getElementById('speed-slider').value) / 10.0;
+            document.getElementById('speed-display').innerText = speed.toFixed(1) + 'x';
+            const delay = 50 / speed;
+            setTimeout(() => {
+                animationFrame = requestAnimationFrame(animate);
+            }, delay);
+        }
+
+        fetchData();
+    </script>
+</body>
+
+</html>

@@ -1,0 +1,37 @@
+
+{
+  "qC" : 0.1,
+  "qL" : 1000.0,
+  "qVs" : 0.2,
+
+  "qMu": 1.0,
+
+  "qR" : 1E-4,
+
+  "qBeta" : 150.0,
+  "betaKin": 1.0,
+  "qAlphaR": 100.0,
+
+  "rD" : 1E-3,
+  "rB" : 0.2,
+  "rDB": 5.0,
+  "rDelta" : 1E-3,
+  "rVs" : 1E-5,
+
+  "rdD" : 0.3,
+  "rdB" : 3.0,
+  "rdDelta" : 40.0,
+  "rdVs" : 1E-4,
+
+  "qCNmult": 1000.0,
+  "qRNmult": 1.0,
+  "qMuNmult": 10.0,
+
+  "sc_quad_track": 1000.0,
+  "sc_quad_tire_f": 500.0,
+  "sc_quad_tire_r": 500.0,
+
+  "sc_lin_track": 10.0,
+  "sc_lin_tire_f": 1.0,
+  "sc_lin_tire_r": 1.0
+}

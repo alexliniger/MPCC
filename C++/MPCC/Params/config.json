@@ -1,0 +1,20 @@
+{
+  "n_sqp": 2,
+  "n_reset": 2,
+  "sqp_mixing": 0.9,
+  "n_sim": 2000,
+  "Ts": 0.05,
+  "v0": 10.0,
+  "integrator": "RK4",
+  "n_steps": 2,
+  "model_path": "Params/model.json",
+  "cost_path": "Params/cost.json",
+  "bounds_path": "Params/bounds.json",
+  "track_path": "Params/track_processed.json",
+  "normalization_path": "Params/normalization.json",
+  "adcodegen_path": "Generated",
+  "use_sim_model": true,
+  "sim_model_type": "four_wheel",
+  "tire_model_type": "mf52",
+  "mf52_tire_path": "Params/mf52_tire.json"
+}
