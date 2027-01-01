@@ -10,7 +10,7 @@
   "model_path": "Params/model.json",
   "cost_path": "Params/cost.json",
   "bounds_path": "Params/bounds.json",
-  "track_path": "Params/track_processed.json",
+  "track_path": "Params/track_lto.json",
   "normalization_path": "Params/normalization.json",
   "adcodegen_path": "Generated",
   "use_sim_model": true,
