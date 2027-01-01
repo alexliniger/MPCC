@@ -1130,5 +1130,125 @@ TEST(SimModelTest, WheelDynamicsWithABSAndTC) {
   EXPECT_GT(sim_tc.getMPCCState(0, 0).vx, 10.0);
 }
 
+TEST(ConfigTest, MissingJsonThrowsClearErrorAndPathsResolve) {
+  EXPECT_THROW(loadJsonFile("/nonexistent/path/to/missing.json"),
+               std::runtime_error);
+  EXPECT_THROW(Param("/nonexistent/path/to/model.json"), std::runtime_error);
+
+  const std::string resolved =
+      resolveProjectPath("../Params/config.json", "Params/model.json");
+  EXPECT_TRUE(std::ifstream(resolved).good()) << "Resolved: " << resolved;
+
+  const std::string gt3_resolved = resolveProjectPath(
+      "../Params/vehicles/gt3/config.json", "Params/vehicles/gt3/model.json");
+  EXPECT_TRUE(std::ifstream(gt3_resolved).good())
+      << "Resolved: " << gt3_resolved;
+
+  // Default-constructed State and Input must be zero-initialized
+  State s_default;
+  Input u_default;
+  EXPECT_DOUBLE_EQ(s_default.vx, 0.0);
+  EXPECT_DOUBLE_EQ(s_default.X, 0.0);
+  EXPECT_DOUBLE_EQ(u_default.dDelta, 0.0);
+}
+
+TEST(CostTest, DeltaGradientMatchesNonlinearEvalStageCost) {
+  const PathToJson paths = loadTestPaths();
+  const double R = 50.0;
+  const TrackFull circle = makeCircularTrack(R, 400);
+  BoostSplines spline(paths);
+  spline.genSplines(circle);
+
+  Cost cost(paths);
+  State x;
+  x.X = R + 0.8;
+  x.Y = 0.5;
+  x.phi = PI / 2.0 + 0.1;
+  x.vx = 20.0;
+  x.vy = 0.7;
+  x.r = 0.3;
+  x.s = 0.5;
+  x.D = 0.4;
+  x.B = 0.1;
+  x.delta = 0.06;
+  x.vs = 19.5;
+
+  Input u;
+  u.dD = 0.2;
+  u.dB = -0.1;
+  u.dDelta = 0.05;
+  u.dVs = 1.0;
+
+  const CostMatrix cm = cost.getCost(spline, x, u, 5);
+  const double eps = 1e-6;
+  const StateVector xv = stateToVector(x);
+  const InputVector uv = inputToVector(u);
+
+  for (int j = 0; j < NX; ++j) {
+    StateVector xp = xv;
+    StateVector xm = xv;
+    xp(j) += eps;
+    xm(j) -= eps;
+    const double fd =
+        (cost.evalStageCost(spline, vectorToState(xp), u, 5) -
+         cost.evalStageCost(spline, vectorToState(xm), u, 5)) /
+        (2.0 * eps);
+    // getHeadingCost freezes theta_ref(s) at the linearization point (omitting
+    // -2*q_mu*(phi - theta_ref)*kappa from q(s)), so allow a small tolerance
+    // specifically on index s.
+    const double tol = (j == si_index.s) ? 1e-2 : 1e-4;
+    EXPECT_NEAR(cm.q(j), fd, tol) << "State gradient mismatch at idx " << j;
+  }
+  for (int j = 0; j < NU; ++j) {
+    InputVector up = uv;
+    InputVector um = uv;
+    up(j) += eps;
+    um(j) -= eps;
+    const double fd =
+        (cost.evalStageCost(spline, x, vectorToInput(up), 5) -
+         cost.evalStageCost(spline, x, vectorToInput(um), 5)) /
+        (2.0 * eps);
+    EXPECT_NEAR(cm.r(j), fd, 1e-4) << "Input gradient mismatch at idx " << j;
+  }
+}
+
+TEST(MPCTest, MeritLineSearchAndDiagnostics) {
+  double Ts = 0.05;
+  const PathToJson paths = loadTestPaths(&Ts);
+  const double R = 50.0;
+  const TrackFull circle = makeCircularTrack(R, 400);
+
+  MPC mpc_ls(3, 2, 0.9, Ts, paths);
+  mpc_ls.setTrack(circle);
+  LineSearchOptions ls_opt;
+  ls_opt.enabled = true;
+  mpc_ls.setLineSearchOptions(ls_opt);
+
+  SolverOptions s_opt;
+  s_opt.mode = 0;
+  s_opt.iter_max = 30;
+  mpc_ls.setSolverOptions(s_opt);
+
+  State x;
+  x.X = R;
+  x.Y = 0.0;
+  x.phi = PI / 2.0;
+  x.vx = 15.0;
+  x.vs = 15.0;
+
+  for (int step = 0; step < 10; ++step) {
+    const MPCReturn ret = mpc_ls.runMPC(x);
+    EXPECT_EQ(ret.solver_status, 0);
+    EXPECT_GT(ret.total_qp_iters, 0);
+    EXPECT_GT(ret.last_step_alpha, 0.0);
+    EXPECT_LE(ret.last_step_alpha, 1.0);
+    EXPECT_TRUE(std::isfinite(ret.merit_value));
+    EXPECT_GE(ret.dyn_defect, 0.0);
+    EXPECT_GE(ret.max_slack, 0.0);
+    x = ret.mpc_horizon[1].xk;
+  }
+  EXPECT_GT(x.s, 5.0);
+}
+
 }  // namespace
 }  // namespace mpcc

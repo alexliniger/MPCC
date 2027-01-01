@@ -94,15 +94,45 @@ Input arrayToInput(double *uk) {
   return u;
 }
 
-std::vector<double> stateInputToVector(const State x, const Input u) {
-  StateVector xv = stateToVector(x);
-  InputVector uv = inputToVector(u);
+std::vector<double> stateInputToVector(const State &x, const Input &u) {
+  std::array<double, NX + NU> arr{};
+  stateInputToArray(x, u, &arr);
+  return std::vector<double>(arr.begin(), arr.end());
+}
 
-  Eigen::Matrix<double, NX + NU, 1> z;
-  z << xv, uv;
-  std::vector<double> zv(z.data(), z.data() + z.size());
+void stateToArray(const State &x, std::array<double, NX> *out) {
+  auto &a = *out;
+  a[si_index.X] = x.X;
+  a[si_index.Y] = x.Y;
+  a[si_index.phi] = x.phi;
+  a[si_index.vx] = x.vx;
+  a[si_index.vy] = x.vy;
+  a[si_index.r] = x.r;
+  a[si_index.s] = x.s;
+  a[si_index.D] = x.D;
+  a[si_index.B] = x.B;
+  a[si_index.delta] = x.delta;
+  a[si_index.vs] = x.vs;
+}
 
-  return zv;
+void stateInputToArray(const State &x, const Input &u,
+                       std::array<double, NX + NU> *out) {
+  auto &a = *out;
+  a[si_index.X] = x.X;
+  a[si_index.Y] = x.Y;
+  a[si_index.phi] = x.phi;
+  a[si_index.vx] = x.vx;
+  a[si_index.vy] = x.vy;
+  a[si_index.r] = x.r;
+  a[si_index.s] = x.s;
+  a[si_index.D] = x.D;
+  a[si_index.B] = x.B;
+  a[si_index.delta] = x.delta;
+  a[si_index.vs] = x.vs;
+  a[NX + si_index.dD] = u.dD;
+  a[NX + si_index.dB] = u.dB;
+  a[NX + si_index.dDelta] = u.dDelta;
+  a[NX + si_index.dVs] = u.dVs;
 }
 
 }  // namespace mpcc

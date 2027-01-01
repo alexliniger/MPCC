@@ -34,7 +34,7 @@ enum class IntegratorType { RK4, ForwardEuler };
 
 class ADDynamics {
  public:
-  ADDynamics();
+  ADDynamics() = delete;
   ADDynamics(double Ts, const std::string& path, const std::string& outputPath);
   void genLibraryIntegrator(IntegratorType type, int n_steps);
   void genLibraryGetF();

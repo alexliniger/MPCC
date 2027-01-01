@@ -10,8 +10,6 @@
 #include <vector>
 
 namespace mpcc {
-BoostSplines::BoostSplines() {}
-
 BoostSplines::BoostSplines(const PathToJson &path)
     : param_(Param(path.param_path)) {}
 

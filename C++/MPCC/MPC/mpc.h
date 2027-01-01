@@ -62,20 +62,44 @@ struct Stage {
   int nx, nu, ng, ns;
 };
 
+struct LineSearchOptions {
+  bool enabled = true;
+  double armijo_eta = 1e-4;
+  double backtrack_factor = 0.5;
+  int max_iter = 4;
+  double alpha_min = 0.25;
+  double merit_mu_init = 10.0;
+  double merit_mu_max = 1e4;
+  double merit_rho = 0.2;
+  double filter_defect_tol = 5.0;
+};
+
 struct MPCReturn {
   const Input u0;
   const std::array<OptVariables, N + 1> mpc_horizon;
   const double time_total;
+  int solver_status = 0;
+  int total_qp_iters = 0;
+  double max_slack = 0.0;
+  double last_step_alpha = 1.0;
+  double merit_value = 0.0;
+  double dyn_defect = 0.0;
 };
 
 class MPC {
  public:
   MPCReturn runMPC(const State &x0);
 
-  // void setTrack(const Eigen::VectorXd &X, const Eigen::VectorXd &Y);
   void setTrack(const TrackFull &track);
+  void setLineSearchOptions(const LineSearchOptions &options) {
+    ls_options_ = options;
+    merit_mu_ = options.merit_mu_init;
+  }
+  void setSolverOptions(const SolverOptions &options) {
+    solver_interface_->setOptions(options);
+  }
 
-  MPC();
+  MPC() = delete;
   MPC(int n_sqp, int n_reset, double sqp_mixing, double Ts,
       const PathToJson &path);
 
@@ -104,15 +128,29 @@ class MPC {
 
   void unwrapInitialGuess();
 
+  std::array<OptVariables, N + 1> applyStep(
+      const std::array<OptVariables, N + 1> &base,
+      const std::array<OptVariables, N + 1> &delta, double alpha) const;
+
+  void evalMeritTerms(const std::array<OptVariables, N + 1> &traj,
+                      double *objective, double *dyn_defect,
+                      double *con_violation) const;
+
+  double computeDirectionalDerivative(
+      const std::array<OptVariables, N + 1> &delta, double *quad_term) const;
+
   std::array<OptVariables, N + 1> sqpSolutionUpdate(
       const std::array<OptVariables, N + 1> &last_solution,
-      const std::array<OptVariables, N + 1> &current_solution);
+      const std::array<OptVariables, N + 1> &delta_solution,
+      double *alpha_out, double *merit_out, double *defect_out);
 
   int n_sqp_;
   double sqp_mixing_;
   int n_non_solves_;
   int n_no_solves_sqp_;
   int n_reset_;
+  LineSearchOptions ls_options_;
+  double merit_mu_;
 
   const double Ts_;
 

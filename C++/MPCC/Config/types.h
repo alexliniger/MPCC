@@ -18,6 +18,7 @@
 #define MPCC_TYPES_H
 
 #include <algorithm>
+#include <array>
 #include <string>
 #include <vector>
 
@@ -25,17 +26,17 @@
 
 namespace mpcc {
 struct State {
-  double X;
-  double Y;
-  double phi;
-  double vx;
-  double vy;
-  double r;
-  double s;
-  double D;
-  double B;
-  double delta;
-  double vs;
+  double X = 0.0;
+  double Y = 0.0;
+  double phi = 0.0;
+  double vx = 0.0;
+  double vy = 0.0;
+  double r = 0.0;
+  double s = 0.0;
+  double D = 0.0;
+  double B = 0.0;
+  double delta = 0.0;
+  double vs = 0.0;
 
   void setZero() {
     X = 0.0;
@@ -70,10 +71,10 @@ struct State {
 };
 
 struct Input {
-  double dD;
-  double dB;
-  double dDelta;
-  double dVs;
+  double dD = 0.0;
+  double dB = 0.0;
+  double dDelta = 0.0;
+  double dVs = 0.0;
 
   void setZero() {
     dD = 0.0;
@@ -132,6 +133,9 @@ Input vectorToInput(const InputVector &uk);
 State arrayToState(double *xk);
 Input arrayToInput(double *uk);
 
-std::vector<double> stateInputToVector(const State x, const Input u);
+std::vector<double> stateInputToVector(const State &x, const Input &u);
+void stateInputToArray(const State &x, const Input &u,
+                       std::array<double, NX + NU> *out);
+void stateToArray(const State &x, std::array<double, NX> *out);
 }  // namespace mpcc
 #endif  // MPCC_TYPES_H

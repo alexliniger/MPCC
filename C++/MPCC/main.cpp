@@ -17,10 +17,10 @@
 #include <algorithm>
 #include <cmath>
 #include <deque>
+#include <filesystem>
 #include <fstream>
 #include <iomanip>
 #include <iostream>
-#include <list>
 #include <memory>
 #include <random>
 #include <string>
@@ -28,6 +28,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include "Config/params.h"
 #include "Config/track.h"
 #include "MPC/mpc.h"
 #include "Model/sim_model.h"
@@ -38,21 +39,25 @@ using json = nlohmann::json;
 
 namespace {
 
-std::string resolveConfigRelativePath(const std::string& go_to_path,
-                                      const std::string& raw_path) {
-  if (raw_path.empty() || raw_path[0] == '/' || raw_path[0] == '.') {
-    return raw_path;
+std::string findDefaultConfig() {
+  for (const char* candidate :
+       {"../Params/config.json", "Params/config.json",
+        "C++/MPCC/Params/config.json"}) {
+    if (std::filesystem::exists(candidate)) {
+      return candidate;
+    }
   }
-  return go_to_path + raw_path;
+  return "../Params/config.json";
 }
 
 void printUsage() {
   std::cout << "Usage: MPCC [options]\n"
             << "Options:\n"
-            << "  --config PATH   Path to config.json (default: ../Params/config.json)\n"
+            << "  --config PATH   Path to config.json (default: auto-detected)\n"
             << "  --headless      Skip blocking web plotting server after simulation\n"
             << "  --output PATH   Export telemetry trace JSON to PATH\n"
             << "  --n-sim N       Override n_sim steps from config.json\n"
+            << "  --port PORT     Web plotting server port (default: 8080)\n"
             << "  --quiet         Suppress per-step progress logs\n"
             << "  --help          Show this help message\n";
 }
@@ -60,12 +65,12 @@ void printUsage() {
 }  // namespace
 
 int main(int argc, char** argv) {
-  const std::string go_to_path = "../";
-  std::string config_path = go_to_path + "Params/config.json";
+  std::string config_path = "";
   std::string output_path = "";
   bool headless = false;
   bool quiet = false;
   int n_sim_override = -1;
+  int port = 8080;
 
   for (int i = 1; i < argc; ++i) {
     const std::string arg = argv[i];
@@ -75,6 +80,8 @@ int main(int argc, char** argv) {
       output_path = argv[++i];
     } else if (arg == "--n-sim" && i + 1 < argc) {
       n_sim_override = std::stoi(argv[++i]);
+    } else if (arg == "--port" && i + 1 < argc) {
+      port = std::stoi(argv[++i]);
     } else if (arg == "--headless") {
       headless = true;
     } else if (arg == "--quiet") {
@@ -89,26 +96,23 @@ int main(int argc, char** argv) {
     }
   }
 
-  std::ifstream iConfig(config_path);
-  if (!iConfig.is_open()) {
-    std::cerr << "Error: Could not open config file: " << config_path
-              << std::endl;
-    return 1;
+  if (config_path.empty()) {
+    config_path = findDefaultConfig();
   }
-  json jsonConfig;
-  iConfig >> jsonConfig;
+
+  const json jsonConfig = mpcc::loadJsonFile(config_path);
 
   const int n_sim =
       (n_sim_override > 0) ? n_sim_override : static_cast<int>(jsonConfig["n_sim"]);
   const double Ts = jsonConfig["Ts"];
 
   mpcc::PathToJson json_paths{
-      resolveConfigRelativePath(go_to_path, jsonConfig["model_path"]),
-      resolveConfigRelativePath(go_to_path, jsonConfig["cost_path"]),
-      resolveConfigRelativePath(go_to_path, jsonConfig["bounds_path"]),
-      resolveConfigRelativePath(go_to_path, jsonConfig["track_path"]),
-      resolveConfigRelativePath(go_to_path, jsonConfig["normalization_path"]),
-      resolveConfigRelativePath(go_to_path, jsonConfig["adcodegen_path"]),
+      mpcc::resolveProjectPath(config_path, jsonConfig["model_path"]),
+      mpcc::resolveProjectPath(config_path, jsonConfig["cost_path"]),
+      mpcc::resolveProjectPath(config_path, jsonConfig["bounds_path"]),
+      mpcc::resolveProjectPath(config_path, jsonConfig["track_path"]),
+      mpcc::resolveProjectPath(config_path, jsonConfig["normalization_path"]),
+      mpcc::resolveProjectPath(config_path, jsonConfig["adcodegen_path"]),
       config_path};
 
   mpcc::Track track(json_paths.track_path);
@@ -118,9 +122,50 @@ int main(int argc, char** argv) {
 
   mpcc::Plotting plotter(json_paths, track_full);
 
-  std::list<mpcc::MPCReturn> log;
+  std::vector<mpcc::MPCReturn> log;
+  log.reserve(n_sim);
   mpcc::MPC mpc(jsonConfig["n_sqp"], jsonConfig["n_reset"],
                 jsonConfig["sqp_mixing"], Ts, json_paths);
+
+  if (jsonConfig.contains("sqp_line_search")) {
+    const auto& lsj = jsonConfig["sqp_line_search"];
+    mpcc::LineSearchOptions ls_opt;
+    ls_opt.enabled = lsj.value("enabled", ls_opt.enabled);
+    ls_opt.armijo_eta = lsj.value("armijo_eta", ls_opt.armijo_eta);
+    ls_opt.backtrack_factor =
+        lsj.value("backtrack_factor", ls_opt.backtrack_factor);
+    ls_opt.max_iter = lsj.value("max_iter", ls_opt.max_iter);
+    ls_opt.alpha_min = lsj.value("alpha_min", ls_opt.alpha_min);
+    ls_opt.merit_mu_init = lsj.value("merit_mu_init", ls_opt.merit_mu_init);
+    ls_opt.merit_mu_max = lsj.value("merit_mu_max", ls_opt.merit_mu_max);
+    ls_opt.merit_rho = lsj.value("merit_rho", ls_opt.merit_rho);
+    ls_opt.filter_defect_tol =
+        lsj.value("filter_defect_tol", ls_opt.filter_defect_tol);
+    mpc.setLineSearchOptions(ls_opt);
+  }
+
+  if (jsonConfig.contains("solver_options")) {
+    const auto& sj = jsonConfig["solver_options"];
+    mpcc::SolverOptions s_opt;
+    if (sj.contains("mode")) {
+      if (sj["mode"].is_string()) {
+        const std::string m = sj["mode"];
+        if (m == "speed_abs") s_opt.mode = 1;
+        else if (m == "balance") s_opt.mode = 2;
+        else if (m == "robust") s_opt.mode = 3;
+        else s_opt.mode = 0;
+      } else {
+        s_opt.mode = sj["mode"];
+      }
+    }
+    s_opt.iter_max = sj.value("iter_max", s_opt.iter_max);
+    s_opt.tol_stat = sj.value("tol_stat", s_opt.tol_stat);
+    s_opt.tol_eq = sj.value("tol_eq", s_opt.tol_eq);
+    s_opt.tol_ineq = sj.value("tol_ineq", s_opt.tol_ineq);
+    s_opt.tol_comp = sj.value("tol_comp", s_opt.tol_comp);
+    mpc.setSolverOptions(s_opt);
+  }
+
   std::cout << "MPC initialized (" << config_path << ")" << std::endl;
   mpc.setTrack(track_full);
 
@@ -142,8 +187,8 @@ int main(int argc, char** argv) {
     const std::string tire_type =
         jsonConfig.value("tire_model_type", std::string("pacejka"));
     if (tire_type == "mf52") {
-      const std::string mf52_path = resolveConfigRelativePath(
-          go_to_path,
+      const std::string mf52_path = mpcc::resolveProjectPath(
+          config_path,
           jsonConfig.value("mf52_tire_path",
                            std::string("Params/mf52_tire.json")));
       tire_model = std::make_unique<mpcc::MF52Tire>(
@@ -157,8 +202,8 @@ int main(int argc, char** argv) {
     const std::string pt_type =
         jsonConfig.value("powertrain_type", std::string("electric"));
     if (pt_type == "ice" || pt_type == "ice_gearbox") {
-      const std::string ice_path = resolveConfigRelativePath(
-          go_to_path,
+      const std::string ice_path = mpcc::resolveProjectPath(
+          config_path,
           jsonConfig.value("ice_gearbox_path",
                            std::string("Params/vehicles/gt3/ice_gearbox.json")));
       powertrain_model = std::make_unique<mpcc::ICEGearboxModel>(
@@ -340,11 +385,36 @@ int main(int argc, char** argv) {
   // Compute & print telemetry summary
   double mean_time = 0.0;
   double max_time = 0.0;
+  int non_zero_status = 0;
+  double sum_qp_iters = 0.0;
+  int max_qp_iters = 0;
+  double sum_alpha = 0.0;
+  double peak_slack = 0.0;
+  std::vector<int> t_status, t_qp_iters;
+  std::vector<double> t_alpha, t_slack, t_defect;
+  t_status.reserve(log.size());
+  t_qp_iters.reserve(log.size());
+  t_alpha.reserve(log.size());
+  t_slack.reserve(log.size());
+  t_defect.reserve(log.size());
+
   for (const mpcc::MPCReturn& log_i : log) {
     mean_time += log_i.time_total;
     if (log_i.time_total > max_time) max_time = log_i.time_total;
+    if (log_i.solver_status != 0) ++non_zero_status;
+    sum_qp_iters += log_i.total_qp_iters;
+    max_qp_iters = std::max(max_qp_iters, log_i.total_qp_iters);
+    sum_alpha += log_i.last_step_alpha;
+    peak_slack = std::max(peak_slack, log_i.max_slack);
+    t_status.push_back(log_i.solver_status);
+    t_qp_iters.push_back(log_i.total_qp_iters);
+    t_alpha.push_back(log_i.last_step_alpha);
+    t_slack.push_back(log_i.max_slack);
+    t_defect.push_back(log_i.dyn_defect);
   }
   mean_time /= static_cast<double>(n_sim);
+  const double mean_qp_iters = sum_qp_iters / static_cast<double>(n_sim);
+  const double mean_alpha = sum_alpha / static_cast<double>(n_sim);
 
   double vx_min = t_vx.front();
   double vx_max = t_vx.front();
@@ -388,13 +458,32 @@ int main(int argc, char** argv) {
             << " m/s | Peak |beta|: " << max_abs_beta_deg
             << " deg | Peak D*B: " << std::setprecision(3) << max_db
             << std::endl;
+  std::cout << "  Solver: non-zero exits=" << non_zero_status
+            << " | QP iters (mean/max)=" << std::setprecision(1)
+            << mean_qp_iters << "/" << max_qp_iters
+            << " | mean LS alpha=" << std::setprecision(3) << mean_alpha
+            << " | peak slack=" << peak_slack << std::endl;
 
   if (!output_path.empty()) {
-    json out_json = {{"x", t_x},         {"y", t_y},       {"phi", t_phi},
-                     {"vx", t_vx},       {"vy", t_vy},     {"r", t_r},
-                     {"s", t_s},         {"D", t_D},       {"B", t_B},
-                     {"delta", t_delta}, {"vs", t_vs},     {"lap_times", lap_times},
-                     {"mean_nmpc_s", mean_time},           {"max_nmpc_s", max_time}};
+    json out_json = {{"x", t_x},
+                     {"y", t_y},
+                     {"phi", t_phi},
+                     {"vx", t_vx},
+                     {"vy", t_vy},
+                     {"r", t_r},
+                     {"s", t_s},
+                     {"D", t_D},
+                     {"B", t_B},
+                     {"delta", t_delta},
+                     {"vs", t_vs},
+                     {"solver_status", t_status},
+                     {"qp_iters", t_qp_iters},
+                     {"ls_alpha", t_alpha},
+                     {"max_slack", t_slack},
+                     {"dyn_defect", t_defect},
+                     {"lap_times", lap_times},
+                     {"mean_nmpc_s", mean_time},
+                     {"max_nmpc_s", max_time}};
     std::ofstream ofs(output_path);
     if (!ofs.is_open()) {
       std::cerr << "Error: Could not write output JSON to " << output_path
@@ -406,7 +495,9 @@ int main(int argc, char** argv) {
   }
 
   if (!headless) {
-    plotter.plotRun(log, track_xy);
+    const std::string viz_html =
+        mpcc::resolveProjectPath(config_path, "visualization/index.html");
+    plotter.plotRun(log, track_xy, port, viz_html);
   }
 
   return 0;

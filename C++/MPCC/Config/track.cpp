@@ -16,17 +16,17 @@
 
 #include "Config/track.h"
 
-#include <fstream>
 #include <string>
 #include <vector>
+
+#include "Config/params.h"
+
 namespace mpcc {
 Track::Track(std::string file) {
   /////////////////////////////////////////////////////
-  // Loading Model and Constraint Parameters //////////
+  // Loading Track Data ///////////////////////////////
   /////////////////////////////////////////////////////
-  std::ifstream iTrack(file);
-  json jsonTrack;
-  iTrack >> jsonTrack;
+  const json jsonTrack = loadJsonFile(file);
   // Model Parameters
   std::vector<double> s = jsonTrack["s"];
   s_ = Eigen::Map<Eigen::VectorXd>(s.data(), s.size());

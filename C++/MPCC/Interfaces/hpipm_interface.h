@@ -55,9 +55,13 @@ struct HpipmBound {
 class HpipmInterface : public SolverInterface {
  public:
   HpipmInterface() = default;
-  std::array<OptVariables, N + 1> solveMPC(std::array<Stage, N + 1> *stages,
-                                           const State &x0,
-                                           int *status) override;
+  std::array<OptVariables, N + 1> solveMPC(
+      std::array<Stage, N + 1> *stages, const State &x0, int *status,
+      SolverStats *stats = nullptr) override;
+  void setOptions(const SolverOptions &options) override {
+    options_ = options;
+    options_dirty_ = true;
+  }
 
   ~HpipmInterface() override {
     std::free(dim_mem_);
@@ -152,7 +156,24 @@ class HpipmInterface : public SolverInterface {
   void *ipm_mem_ = nullptr;
   size_t ipm_mem_cap_ = 0;
 
+  // Cached HPIPM structures & dimensions to avoid rebuilding on every solve.
+  bool workspace_initialized_ = false;
+  bool options_dirty_ = true;
+  SolverOptions options_;
+  int cached_nx_[N + 1] = {};
+  int cached_nu_[N + 1] = {};
+  int cached_nbx_[N + 1] = {};
+  int cached_nbu_[N + 1] = {};
+  int cached_ng_[N + 1] = {};
+  int cached_ns_[N + 1] = {};
+  struct d_ocp_qp_dim dim_ {};
+  struct d_ocp_qp qp_ {};
+  struct d_ocp_qp_sol qp_sol_ {};
+  struct d_ocp_qp_ipm_arg arg_ {};
+  struct d_ocp_qp_ipm_ws workspace_ {};
+
   static void ensureBuffer(void **buf, size_t *cap, size_t required);
+  bool dimsChanged() const;
 
   void setDynamics(std::array<Stage, N + 1> *stages, const State &x0);
   void setCost(std::array<Stage, N + 1> *stages);
@@ -160,7 +181,7 @@ class HpipmInterface : public SolverInterface {
   void setPolytopicConstraints(std::array<Stage, N + 1> *stages);
   void setSoftConstraints(std::array<Stage, N + 1> *stages);
 
-  std::array<OptVariables, N + 1> Solve(int *status);
+  std::array<OptVariables, N + 1> Solve(int *status, SolverStats *stats);
 
   void print_data();
 };

@@ -18,11 +18,6 @@
 
 #include <iostream>
 namespace mpcc {
-Bounds::Bounds() {
-  std::cout << "default constructor, not everything is initialized properly"
-            << std::endl;
-}
-
 Bounds::Bounds(BoundsParam bounds_param, const PathToJson &path)
     : param_(Param(path.param_path)) {
   l_bounds_x_(si_index.X) = bounds_param.lower_state_bounds.X_l;

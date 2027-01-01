@@ -45,8 +45,11 @@ class Constraints {
  public:
   ConstrainsMatrix getConstraints(const BoostSplines &track, const State &x,
                                   const Input &u) const;
+  // Evaluate non-negative nonlinear constraint violations [track, tire_f,
+  // tire_r] for SQP merit-function evaluation.
+  d_MPC evalViolations(const BoostSplines &track, const State &x) const;
 
-  Constraints();
+  Constraints() = delete;
   explicit Constraints(const PathToJson &path);
 
  private:

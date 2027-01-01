@@ -78,8 +78,8 @@ class Param {
 
   double vx_zero;
 
-  Param();
-  explicit Param(std::string file);
+  Param() = delete;
+  explicit Param(const std::string &file);
 };
 
 class CostParam {
@@ -119,8 +119,8 @@ class CostParam {
   double sc_lin_tire_r;
   double sc_lin_tire_f;
 
-  CostParam();
-  explicit CostParam(std::string file);
+  CostParam() = delete;
+  explicit CostParam(const std::string &file);
 };
 
 class BoundsParam {
@@ -170,8 +170,8 @@ class BoundsParam {
   LowerInputBounds lower_input_bounds;
   UpperInputBounds upper_input_bounds;
 
-  BoundsParam();
-  explicit BoundsParam(std::string file);
+  BoundsParam() = delete;
+  explicit BoundsParam(const std::string &file);
 };
 
 class NormalizationParam {
@@ -185,9 +185,17 @@ class NormalizationParam {
   TS_MPC T_s;
   TS_MPC T_s_inv;
 
-  NormalizationParam();
-  explicit NormalizationParam(std::string file);
+  NormalizationParam() = delete;
+  explicit NormalizationParam(const std::string &file);
 };
+
+// Load and parse a JSON file with clear error messages if missing or invalid.
+json loadJsonFile(const std::string &file);
+
+// Resolve a config-referenced path (e.g. "Params/model.json" or "Generated")
+// relative to the project root inferred from config_path, working from any cwd.
+std::string resolveProjectPath(const std::string &config_path,
+                               const std::string &raw_path);
 
 // Deterministic 64-bit FNV-1a hash of a JSON object.
 uint64_t computeJsonHash(const json &j);

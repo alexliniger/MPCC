@@ -16,14 +16,12 @@
 
 #include "Constraints/constraints.h"
 
+#include <algorithm>
+#include <array>
+#include <cmath>
 #include <iostream>
 #include <vector>
 namespace mpcc {
-Constraints::Constraints() {
-  std::cout << "default constructor, not everything is initialized properly"
-            << std::endl;
-}
-
 Constraints::Constraints(const PathToJson &path)
     : param_(Param(path.param_path)) {
   tire_con_front_lib_ = (std::make_unique<CppAD::cg::LinuxDynamicLib<double>>(
@@ -107,41 +105,59 @@ OneDConstraint Constraints::getTrackConstraints(const BoostSplines &track,
 OneDConstraint Constraints::getTireConstraintRear(const State &x) const {
   // compute linearized slip angle constraints
   // -Inf <= F_comb - F_max <= 0
-  const StateVector x_vec = stateToVector(x);
-  const std::vector<double> x_std_vec(x_vec.data(),
-                                      x_vec.data() + x_vec.size());
+  std::array<double, NX> x_arr{};
+  stateToArray(x, &x_arr);
+  const CppAD::cg::ArrayView<const double> x_view(x_arr.data(), x_arr.size());
 
-  // compute the jacobean of alpha_f
-  const C_i_MPC C_tire_constraint_rear =
-      Eigen::Map<C_i_MPC>((tire_con_rear_model_->Jacobian(x_std_vec)).data());
-  // compute the bounds given the Taylor series expansion around x:
+  C_i_MPC C_tire_constraint_rear;
+  tire_con_rear_model_->Jacobian(
+      x_view, CppAD::cg::ArrayView<double>(C_tire_constraint_rear.data(), NX));
+  double h_val = 0.0;
+  tire_con_rear_model_->ForwardZero(
+      x_view, CppAD::cg::ArrayView<double>(&h_val, 1));
   // h(x) + grad_h(x) * dx <= 0  =>  grad_h(x) * dx <= -h(x)
-  const double tire_constraint_rear_lower = -INF;
-  const double tire_constraint_rear_upper =
-      -tire_con_rear_model_->ForwardZero(x_std_vec)[0];
-
-  return {C_tire_constraint_rear, tire_constraint_rear_lower,
-          tire_constraint_rear_upper};
+  return {C_tire_constraint_rear, -INF, -h_val};
 }
 
 OneDConstraint Constraints::getTireConstraintFront(const State &x) const {
   // compute linearized slip angle constraints
   // -Inf <= F_comb - F_max <= 0
-  const StateVector x_vec = stateToVector(x);
-  const std::vector<double> x_std_vec(x_vec.data(),
-                                      x_vec.data() + x_vec.size());
+  std::array<double, NX> x_arr{};
+  stateToArray(x, &x_arr);
+  const CppAD::cg::ArrayView<const double> x_view(x_arr.data(), x_arr.size());
 
-  // compute the jacobean of alpha_f
-  const C_i_MPC C_tire_constraint_front =
-      Eigen::Map<C_i_MPC>((tire_con_front_model_->Jacobian(x_std_vec)).data());
-  // compute the bounds given the Taylor series expansion around x:
+  C_i_MPC C_tire_constraint_front;
+  tire_con_front_model_->Jacobian(
+      x_view, CppAD::cg::ArrayView<double>(C_tire_constraint_front.data(), NX));
+  double h_val = 0.0;
+  tire_con_front_model_->ForwardZero(
+      x_view, CppAD::cg::ArrayView<double>(&h_val, 1));
   // h(x) + grad_h(x) * dx <= 0  =>  grad_h(x) * dx <= -h(x)
-  const double tire_constraint_front_lower = -INF;
-  const double tire_constraint_front_upper =
-      -tire_con_front_model_->ForwardZero(x_std_vec)[0];
+  return {C_tire_constraint_front, -INF, -h_val};
+}
 
-  return {C_tire_constraint_front, tire_constraint_front_lower,
-          tire_constraint_front_upper};
+d_MPC Constraints::evalViolations(const BoostSplines &track,
+                                  const State &x) const {
+  d_MPC viol = d_MPC::Zero();
+  const OneDConstraint track_c = getTrackConstraints(track, x);
+  // At dx = 0, feasibility requires dl_i <= 0 <= du_i
+  viol(si_index.con_track) =
+      std::max({0.0, track_c.dl_i, -track_c.du_i});
+
+  std::array<double, NX> x_arr{};
+  stateToArray(x, &x_arr);
+  const CppAD::cg::ArrayView<const double> x_view(x_arr.data(), x_arr.size());
+
+  double hf = 0.0;
+  tire_con_front_model_->ForwardZero(
+      x_view, CppAD::cg::ArrayView<double>(&hf, 1));
+  double hr = 0.0;
+  tire_con_rear_model_->ForwardZero(
+      x_view, CppAD::cg::ArrayView<double>(&hr, 1));
+
+  viol(si_index.con_tire_f) = std::max(0.0, hf);
+  viol(si_index.con_tire_r) = std::max(0.0, hr);
+  return viol;
 }
 
 ConstrainsMatrix Constraints::getConstraints(const BoostSplines &track,
