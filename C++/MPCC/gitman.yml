@@ -1,0 +1,17 @@
+location: External
+sources:
+  - repo: https://github.com/nlohmann/json.git
+    name: json
+    rev: v3.12.0
+  - repo: https://github.com/coin-or/CppAD.git
+    name: CppAD
+    rev: 20260000.0
+  - repo: https://github.com/joaoleal/CppADCodeGen.git
+    name: CppADCodeGen
+    rev: 80430a64e863ed09c2293db5408998089ef8afcb
+  - repo: https://github.com/giaf/blasfeo.git
+    name: blasfeo
+    rev: 0b3ed99573f76e3055a69b05478ef963ab1d2cae
+  - repo: https://github.com/giaf/hpipm.git
+    name: hpipm
+    rev: 98862b292a24cbedb46b6057222e382358874238

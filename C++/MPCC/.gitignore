@@ -1,0 +1,13 @@
+build/
+cmake-build-*/
+External/
+Generated/
+build_docker/
+.gitman_cache/
+.idea/
+.DS_Store
+*.swp
+pre_commit_output.txt
+__pycache__/
+*.png
+LTO/lto_report.html
