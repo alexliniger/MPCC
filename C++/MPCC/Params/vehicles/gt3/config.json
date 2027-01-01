@@ -1,0 +1,52 @@
+{
+  "n_sqp": 2,
+  "n_reset": 2,
+  "sqp_mixing": 0.9,
+  "n_sim": 2800,
+  "Ts": 0.05,
+  "v0": 25.0,
+  "integrator": "RK4",
+  "n_steps": 2,
+  "model_path": "Params/vehicles/gt3/model.json",
+  "cost_path": "Params/vehicles/gt3/cost.json",
+  "bounds_path": "Params/vehicles/gt3/bounds.json",
+  "track_path": "Params/vehicles/gt3/track_lto.json",
+  "normalization_path": "Params/vehicles/gt3/normalization.json",
+  "adcodegen_path": "Generated",
+  "use_sim_model": true,
+  "sim_model_type": "four_wheel",
+  "tire_model_type": "mf52",
+  "mf52_tire_path": "Params/vehicles/gt3/mf52_tire.json",
+  "powertrain_type": "ice",
+  "ice_gearbox_path": "Params/vehicles/gt3/ice_gearbox.json",
+  "differential_type": "lsd",
+  "lsd_params": {
+    "locking_drive": 0.45,
+    "locking_coast": 0.25,
+    "preload_force": 250.0,
+    "viscous_gain": 400.0
+  },
+  "actuator_lag": {
+    "tau_delta": 0.02,
+    "tau_D": 0.03,
+    "tau_B": 0.02
+  },
+  "wheel_dynamics": {
+    "enabled": true,
+    "wheel_inertia": 1.2,
+    "wheel_radius": 0.335,
+    "enable_abs": true,
+    "abs_kappa_thresh": -0.12,
+    "enable_tc": true,
+    "tc_kappa_thresh": 0.12
+  },
+  "sim_delay_steps": 0,
+  "sim_noise": {
+    "sigma_pos": 0.0,
+    "sigma_phi": 0.0,
+    "sigma_vx": 0.0,
+    "sigma_vy": 0.0,
+    "sigma_r": 0.0,
+    "seed": 42
+  }
+}

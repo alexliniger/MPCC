@@ -1,0 +1,13 @@
+{
+  "rpm_grid": [1500.0, 3000.0, 4500.0, 6000.0, 7500.0, 8500.0],
+  "torque_nm": [280.0, 410.0, 470.0, 505.0, 490.0, 445.0],
+  "engine_brake_nm": 65.0,
+  "rpm_idle": 1500.0,
+  "rpm_redline": 8500.0,
+  "rpm_upshift": 8200.0,
+  "rpm_downshift": 5200.0,
+  "gear_ratios": [2.95, 2.15, 1.68, 1.36, 1.13, 0.96],
+  "final_drive": 3.85,
+  "wheel_radius": 0.335,
+  "drivetrain_eff": 0.90
+}
