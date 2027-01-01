@@ -1,0 +1,42 @@
+name: MPCC C++ CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-24.04
+    container:
+      image: ubuntu:24.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install build dependencies
+        run: |
+          apt-get update && apt-get install -y --no-install-recommends \
+            build-essential cmake git ca-certificates \
+            python3 python3-pip python3-venv \
+            libgtest-dev libeigen3-dev libboost-dev
+          python3 -m venv /opt/venv
+          /opt/venv/bin/pip install --no-cache-dir gitman
+
+      - name: Fetch external dependencies
+        working-directory: C++/MPCC
+        run: /opt/venv/bin/gitman install --force
+
+      - name: Configure and build
+        working-directory: C++/MPCC
+        run: |
+          mkdir -p build && cd build
+          cmake ..
+          make -j$(nproc)
+
+      - name: Generate ADCodeGen libraries and run unit tests
+        working-directory: C++/MPCC/build
+        run: |
+          ./ADCodeGen/ADCodeGen
+          ./mpcc_tests
