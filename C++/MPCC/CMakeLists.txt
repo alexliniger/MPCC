@@ -80,4 +80,18 @@ if(NOT BUILD_ONLY_DEPS)
 
     # Add ADCodeGen as a subproject
     add_subdirectory(ADCodeGen)
+
+    # Unit tests (GoogleTest)
+    # Note: enable_testing() is omitted because External/CppAD defines a custom
+    # target named "test", which conflicts with CTest's reserved "test" target.
+    if(BUILD_TESTING)
+        find_package(GTest QUIET)
+        if(GTest_FOUND)
+            add_executable(mpcc_tests Tests/mpcc_test.cpp)
+            target_compile_options(mpcc_tests PRIVATE -Wall -Wextra)
+            target_link_libraries(mpcc_tests PRIVATE mpcc_core GTest::gtest_main)
+        else()
+            message(STATUS "GTest not found; skipping unit tests.")
+        endif()
+    endif()
 endif()
