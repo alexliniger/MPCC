@@ -87,3 +87,8 @@ arXiv preprint arXiv:1905.05150, 2019.
 
 This paper explains the full system used in the AMZ Driverless car for the 2017 and 2018 seasons. This also includes the MPCC including new features added in the C++ implementation of this GitHub repo, mainly the tire constraints and side slip angle cost. However, the paper also proposes an interesting mixed kinematic-dynamic model, which allows to get the benefits of kinematic models at slow speeds and the accuracy of dynamic models at high speeds.
 
+## Repository Layout (`main`)
+
+- **`C++/MPCC/`** — Modernized C++20 MPCC with CppADCodeGen, BoostSplines, modular 4-wheel simulator (MF 5.2 tires, 6-speed ICE gearbox, LSD, actuator lag, wheel-slip dynamics with ABS/TC), GT3 & Formula Student presets, Python CasADi Lap Time Optimizer (`LTO/`), web visualizer, Docker environment, and 31 GoogleTest unit tests.
+- **`C++/MPCC_classic/`** — Original 1:43 RC-car C++ implementation from `master` (preserved intact).
+- **`Matlab/`** — Original MATLAB implementation.
