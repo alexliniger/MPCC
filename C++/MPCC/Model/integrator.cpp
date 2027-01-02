@@ -18,11 +18,6 @@
 
 #include <iostream>
 namespace mpcc {
-Integrator::Integrator() {
-  std::cout << "default constructor, not everything is initialized properly"
-            << std::endl;
-}
-
 Integrator::Integrator(double Ts, const PathToJson &path) : model_(Ts, path) {}
 
 State Integrator::RK4(const State &x, const Input &u, const double ts) const {

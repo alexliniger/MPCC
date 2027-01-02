@@ -16,6 +16,9 @@
 
 #include "Interfaces/hpipm_interface.h"
 
+#include <algorithm>
+#include <cstring>
+
 #include "MPC/mpc.h"
 
 namespace mpcc {
@@ -179,77 +182,114 @@ void HpipmInterface::setSoftConstraints(std::array<Stage, N + 1> *stages) {
   }
 }
 
+bool HpipmInterface::dimsChanged() const {
+  if (!workspace_initialized_) return true;
+  return std::memcmp(nx_, cached_nx_, sizeof(nx_)) != 0 ||
+         std::memcmp(nu_, cached_nu_, sizeof(nu_)) != 0 ||
+         std::memcmp(nbx_, cached_nbx_, sizeof(nbx_)) != 0 ||
+         std::memcmp(nbu_, cached_nbu_, sizeof(nbu_)) != 0 ||
+         std::memcmp(ng_, cached_ng_, sizeof(ng_)) != 0 ||
+         std::memcmp(ns_, cached_ns_, sizeof(ns_)) != 0;
+}
+
 std::array<OptVariables, N + 1> HpipmInterface::solveMPC(
-    std::array<Stage, N + 1> *stages, const State &x0, int *status) {
+    std::array<Stage, N + 1> *stages, const State &x0, int *status,
+    SolverStats *stats) {
   setDynamics(stages, x0);
   setCost(stages);
   setBounds(stages);
   setPolytopicConstraints(stages);
   setSoftConstraints(stages);
 
-  std::array<OptVariables, N + 1> opt_solution = Solve(status);
+  std::array<OptVariables, N + 1> opt_solution = Solve(status, stats);
   opt_solution[0].xk = x0;
 
   return opt_solution;
 }
 
-std::array<OptVariables, N + 1> HpipmInterface::Solve(int *status) {
-  // ocp qp dim
-  const hpipm_size_t dim_size = d_ocp_qp_dim_memsize(N);
-  ensureBuffer(&dim_mem_, &dim_mem_cap_, dim_size);
+std::array<OptVariables, N + 1> HpipmInterface::Solve(int *status,
+                                                      SolverStats *stats) {
+  const bool rebuild = dimsChanged();
+  if (rebuild) {
+    const hpipm_size_t dim_size = d_ocp_qp_dim_memsize(N);
+    ensureBuffer(&dim_mem_, &dim_mem_cap_, dim_size);
+    d_ocp_qp_dim_create(N, &dim_, dim_mem_);
+    d_ocp_qp_dim_set_all(nx_, nu_, nbx_, nbu_, ng_, ns_, &dim_);
 
-  struct d_ocp_qp_dim dim;
-  d_ocp_qp_dim_create(N, &dim, dim_mem_);
-  d_ocp_qp_dim_set_all(nx_, nu_, nbx_, nbu_, ng_, ns_, &dim);
+    const hpipm_size_t qp_size = d_ocp_qp_memsize(&dim_);
+    ensureBuffer(&qp_mem_, &qp_mem_cap_, qp_size);
+    d_ocp_qp_create(&dim_, &qp_, qp_mem_);
 
-  // ocp qp
-  const hpipm_size_t qp_size = d_ocp_qp_memsize(&dim);
-  ensureBuffer(&qp_mem_, &qp_mem_cap_, qp_size);
+    const hpipm_size_t qp_sol_size = d_ocp_qp_sol_memsize(&dim_);
+    ensureBuffer(&qp_sol_mem_, &qp_sol_mem_cap_, qp_sol_size);
+    d_ocp_qp_sol_create(&dim_, &qp_sol_, qp_sol_mem_);
 
-  struct d_ocp_qp qp;
-  d_ocp_qp_create(&dim, &qp, qp_mem_);
+    const hpipm_size_t ipm_arg_size = d_ocp_qp_ipm_arg_memsize(&dim_);
+    ensureBuffer(&ipm_arg_mem_, &ipm_arg_mem_cap_, ipm_arg_size);
+    d_ocp_qp_ipm_arg_create(&dim_, &arg_, ipm_arg_mem_);
+
+    std::memcpy(cached_nx_, nx_, sizeof(nx_));
+    std::memcpy(cached_nu_, nu_, sizeof(nu_));
+    std::memcpy(cached_nbx_, nbx_, sizeof(nbx_));
+    std::memcpy(cached_nbu_, nbu_, sizeof(nbu_));
+    std::memcpy(cached_ng_, ng_, sizeof(ng_));
+    std::memcpy(cached_ns_, ns_, sizeof(ns_));
+    options_dirty_ = true;
+  }
+
+  if (rebuild || options_dirty_) {
+    enum hpipm_mode mode = SPEED;
+    if (options_.mode == 1) {
+      mode = SPEED_ABS;
+    } else if (options_.mode == 2) {
+      mode = BALANCE;
+    } else if (options_.mode == 3) {
+      mode = ROBUST;
+    }
+    int iter_max = options_.iter_max;
+    d_ocp_qp_ipm_arg_set_default(mode, &arg_);
+    d_ocp_qp_ipm_arg_set_iter_max(&iter_max, &arg_);
+    if (options_.tol_stat > 0.0) {
+      double t = options_.tol_stat;
+      d_ocp_qp_ipm_arg_set_tol_stat(&t, &arg_);
+    }
+    if (options_.tol_eq > 0.0) {
+      double t = options_.tol_eq;
+      d_ocp_qp_ipm_arg_set_tol_eq(&t, &arg_);
+    }
+    if (options_.tol_ineq > 0.0) {
+      double t = options_.tol_ineq;
+      d_ocp_qp_ipm_arg_set_tol_ineq(&t, &arg_);
+    }
+    if (options_.tol_comp > 0.0) {
+      double t = options_.tol_comp;
+      d_ocp_qp_ipm_arg_set_tol_comp(&t, &arg_);
+    }
+
+    const hpipm_size_t ipm_size = d_ocp_qp_ipm_ws_memsize(&dim_, &arg_);
+    ensureBuffer(&ipm_mem_, &ipm_mem_cap_, ipm_size);
+    d_ocp_qp_ipm_ws_create(&dim_, &arg_, &workspace_, ipm_mem_);
+
+    workspace_initialized_ = true;
+    options_dirty_ = false;
+  }
+
   d_ocp_qp_set_all(hA_, hB_, hb_, hQ_, hS_, hR_, hq_, hr_, hidxbx_, hlbx_,
                    hubx_, hidxbu_, hlbu_, hubu_, hC_, hD_, hlg_, hug_, hZl_,
-                   hZu_, hzl_, hzu_, hidxs_, nullptr, hlls_, hlus_, &qp);
+                   hZu_, hzl_, hzu_, hidxs_, nullptr, hlls_, hlus_, &qp_);
 
-  // ocp qp sol
-  const hpipm_size_t qp_sol_size = d_ocp_qp_sol_memsize(&dim);
-  ensureBuffer(&qp_sol_mem_, &qp_sol_mem_cap_, qp_sol_size);
-
-  struct d_ocp_qp_sol qp_sol;
-  d_ocp_qp_sol_create(&dim, &qp_sol, qp_sol_mem_);
-
-  // ipm arg
-  const hpipm_size_t ipm_arg_size = d_ocp_qp_ipm_arg_memsize(&dim);
-  ensureBuffer(&ipm_arg_mem_, &ipm_arg_mem_cap_, ipm_arg_size);
-
-  struct d_ocp_qp_ipm_arg arg;
-  d_ocp_qp_ipm_arg_create(&dim, &arg, ipm_arg_mem_);
-
-  enum hpipm_mode mode = SPEED;
-  int iter_max = 30;
-  d_ocp_qp_ipm_arg_set_default(mode, &arg);
-  d_ocp_qp_ipm_arg_set_iter_max(&iter_max, &arg);
-
-  // ipm workspace
-  const hpipm_size_t ipm_size = d_ocp_qp_ipm_ws_memsize(&dim, &arg);
-  ensureBuffer(&ipm_mem_, &ipm_mem_cap_, ipm_size);
-
-  struct d_ocp_qp_ipm_ws workspace;
-  d_ocp_qp_ipm_ws_create(&dim, &arg, &workspace, ipm_mem_);
-
-  int hpipm_return;  // 0 normal; 1 max iter; 2 linesearch issues
+  int hpipm_return = -1;  // 0 normal; 1 max iter; 2 linesearch issues
 
   const auto t0 = std::chrono::steady_clock::now();
-  d_ocp_qp_ipm_solve(&qp, &qp_sol, &arg, &workspace);
-  d_ocp_qp_ipm_get_status(&workspace, &hpipm_return);
+  d_ocp_qp_ipm_solve(&qp_, &qp_sol_, &arg_, &workspace_);
+  d_ocp_qp_ipm_get_status(&workspace_, &hpipm_return);
   const auto t1 = std::chrono::steady_clock::now();
   const double time_ocp_ipm =
       std::chrono::duration<double>(t1 - t0).count();
 
   if (hpipm_return != 0) {
     printf("HPIPM warning: exitflag=%d, iter=%d, time=%f s\n", hpipm_return,
-           workspace.iter, time_ocp_ipm);
+           workspace_.iter, time_ocp_ipm);
   }
 
   std::array<double, NX> x_buf{};
@@ -257,15 +297,35 @@ std::array<OptVariables, N + 1> HpipmInterface::Solve(int *status) {
   std::array<OptVariables, N + 1> optimal_solution;
   optimal_solution[0].xk.setZero();
   for (int i = 1; i <= N; i++) {
-    d_ocp_qp_sol_get_x(i, &qp_sol, x_buf.data());
+    d_ocp_qp_sol_get_x(i, &qp_sol_, x_buf.data());
     optimal_solution[i].xk = arrayToState(x_buf.data());
   }
 
   for (int i = 0; i < N; i++) {
-    d_ocp_qp_sol_get_u(i, &qp_sol, u_buf.data());
+    d_ocp_qp_sol_get_u(i, &qp_sol_, u_buf.data());
     optimal_solution[i].uk = arrayToInput(u_buf.data());
   }
   optimal_solution[N].uk.setZero();
+
+  double max_slack = 0.0;
+  if (stats != nullptr) {
+    std::array<double, NS> sl_buf{};
+    std::array<double, NS> su_buf{};
+    for (int i = 0; i <= N; ++i) {
+      if (ns_[i] > 0) {
+        d_ocp_qp_sol_get_sl(i, &qp_sol_, sl_buf.data());
+        d_ocp_qp_sol_get_su(i, &qp_sol_, su_buf.data());
+        for (int j = 0; j < ns_[i]; ++j) {
+          max_slack = std::max(max_slack, std::abs(sl_buf[j]));
+          max_slack = std::max(max_slack, std::abs(su_buf[j]));
+        }
+      }
+    }
+    stats->status = hpipm_return;
+    stats->iter = workspace_.iter;
+    stats->solve_time = time_ocp_ipm;
+    stats->max_slack = max_slack;
+  }
 
   *status = hpipm_return;
 

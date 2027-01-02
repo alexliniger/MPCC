@@ -16,6 +16,7 @@
 
 #include "Model/model.h"
 
+#include <array>
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
@@ -24,11 +25,6 @@
 #include <string>
 #include <vector>
 namespace mpcc {
-Model::Model() : Ts_(1.0) {
-  std::cout << "default constructor, not everything is initialized properly"
-            << std::endl;
-}
-
 Model::Model(double Ts, const PathToJson &path)
     : param_(Param(path.param_path)), Ts_(Ts) {
   // Check if codegen-relevant parameters have changed
@@ -37,13 +33,7 @@ Model::Model(double Ts, const PathToJson &path)
     config_path =
         std::filesystem::path(path.param_path).parent_path() / "config.json";
   }
-  std::ifstream iConfig(config_path);
-  if (!iConfig.is_open()) {
-    throw std::runtime_error("Could not open config.json at " +
-                             config_path.string());
-  }
-  json jsonConfig;
-  iConfig >> jsonConfig;
+  const json jsonConfig = loadJsonFile(config_path.string());
   const uint64_t current_config_hash = computeCodegenConfigHash(jsonConfig);
 
   std::string integrator_name = "RK4";
@@ -54,12 +44,7 @@ Model::Model(double Ts, const PathToJson &path)
     }
   }
 
-  std::ifstream iModel(path.param_path);
-  if (!iModel.is_open()) {
-    throw std::runtime_error("Could not open model.json at " + path.param_path);
-  }
-  json jsonModel;
-  iModel >> jsonModel;
+  const json jsonModel = loadJsonFile(path.param_path);
   const uint64_t current_model_hash = computeJsonHash(jsonModel);
 
   std::ifstream hashFile(path.adcodegen_path + "/params_hash.txt");
@@ -87,26 +72,44 @@ Model::Model(double Ts, const PathToJson &path)
 }
 
 StateVector Model::getF(const State &x, const Input &u) const {
-  return Eigen::Map<StateVector>(
-      (f_dyn_model_->ForwardZero(stateInputToVector(x, u))).data());
+  std::array<double, NX + NU> z{};
+  stateInputToArray(x, u, &z);
+  StateVector f;
+  f_dyn_model_->ForwardZero(
+      CppAD::cg::ArrayView<const double>(z.data(), z.size()),
+      CppAD::cg::ArrayView<double>(f.data(), NX));
+  return f;
+}
+
+StateVector Model::evalIntegrator(const State &x, const Input &u) const {
+  std::array<double, NX + NU> z{};
+  stateInputToArray(x, u, &z);
+  StateVector x_next;
+  integrator_model_->ForwardZero(
+      CppAD::cg::ArrayView<const double>(z.data(), z.size()),
+      CppAD::cg::ArrayView<double>(x_next.data(), NX));
+  return x_next;
 }
 
 LinModelMatrix Model::discretizeModel(const State &x, const Input &u,
                                       const State &x_next) const {
-  // State x_lin = x;
-  // x_lin.vxNonZero(param_.vx_zero);
-  // std::vector<double> x_v_lin = stateInputToVector(x_lin,u);
-  std::vector<double> x_v = stateInputToVector(x, u);
-  Eigen::MatrixXd jac_vec = Eigen::Map<Eigen::Matrix<double, NX *(NX + NU), 1>>(
-      (integrator_model_->Jacobian(x_v)).data());
-  jac_vec.resize(NX + NU, NX);
-  Eigen::MatrixXd jac = jac_vec.transpose();
+  std::array<double, NX + NU> z{};
+  stateInputToArray(x, u, &z);
+  const CppAD::cg::ArrayView<const double> z_view(z.data(), z.size());
+
+  // CppADCodeGen outputs the Jacobian in row-major order (NX rows x (NX+NU)
+  // cols). Reading directly into a fixed-size RowMajor Eigen matrix avoids
+  // heap allocation and transpose overhead.
+  Eigen::Matrix<double, NX, NX + NU, Eigen::RowMajor> jac;
+  integrator_model_->Jacobian(
+      z_view, CppAD::cg::ArrayView<double>(jac.data(), jac.size()));
 
   const A_MPC A_d = jac.block<NX, NX>(0, 0);
   const B_MPC B_d = jac.block<NX, NU>(0, NX);
 
-  StateVector x_integrator = Eigen::Map<Eigen::Matrix<double, NX, 1>>(
-      (integrator_model_->ForwardZero(x_v)).data());
+  StateVector x_integrator;
+  integrator_model_->ForwardZero(
+      z_view, CppAD::cg::ArrayView<double>(x_integrator.data(), NX));
   const g_MPC g_d = -stateToVector(x_next) + x_integrator;
   return {A_d, B_d, g_d};
 }

@@ -24,7 +24,7 @@
 namespace mpcc {
 class Bounds {
  public:
-  Bounds();
+  Bounds() = delete;
   Bounds(BoundsParam bounds_param, const PathToJson &path);
 
   Bounds_x getBoundsLX(const State &x) const;

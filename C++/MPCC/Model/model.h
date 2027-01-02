@@ -36,11 +36,12 @@ struct LinModelMatrix {
 class Model {
  public:
   StateVector getF(const State &x, const Input &u) const;
+  StateVector evalIntegrator(const State &x, const Input &u) const;
 
   LinModelMatrix getLinModel(const State &x, const Input &u,
                              const State &x_next) const;
 
-  Model();
+  Model() = delete;
   Model(double Ts, const PathToJson &path);
 
  private:

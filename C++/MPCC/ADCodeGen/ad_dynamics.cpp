@@ -21,10 +21,6 @@ using CppAD::cg::SaveFilesModelLibraryProcessor;
 template <typename T>
 using DynamicLib = CppAD::cg::DynamicLib<T>;
 
-ADDynamics::ADDynamics() : Ts_(1.0) {
-  std::cout << "default constructor, not everything is initialized properly"
-            << std::endl;
-}
 ADDynamics::ADDynamics(double Ts, const std::string& path,
                        const std::string& outputPath)
     : outputPath_(outputPath), param_(path), Ts_(Ts) {

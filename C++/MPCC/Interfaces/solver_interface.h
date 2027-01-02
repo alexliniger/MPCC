@@ -25,13 +25,31 @@
 namespace mpcc {
 struct OptVariables;
 struct Stage;
+
+struct SolverOptions {
+  // 0 = SPEED, 1 = SPEED_ABS, 2 = BALANCE, 3 = ROBUST
+  int mode = 0;
+  int iter_max = 30;
+  double tol_stat = -1.0;
+  double tol_eq = -1.0;
+  double tol_ineq = -1.0;
+  double tol_comp = -1.0;
+};
+
+struct SolverStats {
+  int status = -1;
+  int iter = 0;
+  double solve_time = 0.0;
+  double max_slack = 0.0;
+};
+
 class SolverInterface {
  public:
   virtual std::array<OptVariables, N + 1> solveMPC(
-      std::array<Stage, N + 1> *stages, const State &x0, int *status) = 0;
-  virtual ~SolverInterface() {
-    std::cout << "Deleting Solver Interface" << std::endl;
-  }
+      std::array<Stage, N + 1> *stages, const State &x0, int *status,
+      SolverStats *stats = nullptr) = 0;
+  virtual void setOptions(const SolverOptions & /*options*/) {}
+  virtual ~SolverInterface() = default;
 };
 }  // namespace mpcc
 

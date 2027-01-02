@@ -50,9 +50,12 @@ class Cost {
  public:
   CostMatrix getCost(const BoostSplines &track, const State &x, const Input &u,
                      int k) const;
+  double evalStageCost(const BoostSplines &track, const State &x,
+                       const Input &u, int k) const;
+  double evalSoftConstraintCost(const d_MPC &violations) const;
 
   explicit Cost(const PathToJson &path);
-  Cost();
+  Cost() = delete;
 
  private:
   TrackPoint getRefPoint(const BoostSplines &track, const State &x) const;
@@ -62,7 +65,7 @@ class Cost {
                                int k) const;
   CostMatrix getHeadingCost(const BoostSplines &track, const State &x,
                             int k) const;
-  CostMatrix getInputCost() const;
+  CostMatrix getInputCost(const State &x, const Input &u) const;
   CostMatrix getThrottleBrakeCost(const State &x) const;
   CostMatrix getBetaCost(const State &x) const;
   CostMatrix getBetaKinCost(const State &x) const;

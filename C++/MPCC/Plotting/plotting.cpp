@@ -1,9 +1,11 @@
 #include "Plotting/plotting.h"
 
 #include <chrono>  // NOLINT(build/c++11)
+#include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <sstream>
+#include <string>
 #include <thread>  // NOLINT(build/c++11)
 #include <vector>
 
@@ -14,17 +16,36 @@ Plotting::Plotting(const PathToJson &path, const TrackFull &track)
   track_.genSplines(track);
 }
 
-void Plotting::plotRun(const std::list<MPCReturn> &log,
-                       const TrackPos &track_xy) const {
-  // In this web-based version, we'll combine plotRun and plotSim functionality.
-  // plotRun in the original code showed static plots of the whole run.
+void Plotting::plotRun(const std::vector<MPCReturn> &log,
+                       const TrackPos &track_xy, int port,
+                       const std::string &viz_html_path) const {
   std::cout << "Starting Web Plotting Server..." << std::endl;
+
+  // Pre-serialize telemetry payload once so browser refreshes are instant.
+  nlohmann::json root;
+  root["track"] = jsonTrack(track_xy);
+  root["log"] = jsonLog(log);
+  const std::string cached_data_json = root.dump();
+
+  // Resolve visualization/index.html across common working directories.
+  std::string resolved_html = viz_html_path;
+  if (resolved_html.empty() || !std::filesystem::exists(resolved_html)) {
+    for (const char *candidate :
+         {"visualization/index.html", "../visualization/index.html",
+          "C++/MPCC/visualization/index.html"}) {
+      if (std::filesystem::exists(candidate)) {
+        resolved_html = candidate;
+        break;
+      }
+    }
+  }
 
   httplib::Server svr;
 
   // Serve static index.html
-  svr.Get("/", [](const httplib::Request &, httplib::Response &res) {
-    std::ifstream file("visualization/index.html");
+  svr.Get("/", [resolved_html](const httplib::Request &,
+                               httplib::Response &res) {
+    std::ifstream file(resolved_html);
     if (file) {
       std::stringstream buffer;
       buffer << file.rdbuf();
@@ -35,19 +56,18 @@ void Plotting::plotRun(const std::list<MPCReturn> &log,
     }
   });
 
-  // Serve data
-  svr.Get("/data", [&](const httplib::Request &, httplib::Response &res) {
-    nlohmann::json root;
-    root["track"] = jsonTrack(track_xy);
-    root["log"] = jsonLog(log);
-    res.set_content(root.dump(), "application/json");
-  });
+  // Serve cached data
+  svr.Get("/data",
+          [&cached_data_json](const httplib::Request &,
+                              httplib::Response &res) {
+            res.set_content(cached_data_json, "application/json");
+          });
 
-  std::cout << "Open http://localhost:8080 in your browser to view the plots."
-            << std::endl;
+  std::cout << "Open http://localhost:" << port
+            << " in your browser to view the plots." << std::endl;
   std::cout << "Press Ctrl+C to stop the server." << std::endl;
 
-  svr.listen("0.0.0.0", 8080);
+  svr.listen("0.0.0.0", port);
 }
 
 nlohmann::json Plotting::jsonTrack(const TrackPos &track_xy) const {
@@ -71,7 +91,7 @@ nlohmann::json Plotting::jsonTrack(const TrackPos &track_xy) const {
   return j;
 }
 
-nlohmann::json Plotting::jsonLog(const std::list<MPCReturn> &log) const {
+nlohmann::json Plotting::jsonLog(const std::vector<MPCReturn> &log) const {
   nlohmann::json j_log = nlohmann::json::array();
 
   for (const auto &log_i : log) {
@@ -142,6 +162,10 @@ nlohmann::json Plotting::jsonLog(const std::list<MPCReturn> &log) const {
 
     step["terminal_vx_constraint"] =
         track_.getVelocity(log_i.mpc_horizon[N].xk.s);
+    step["solver_status"] = log_i.solver_status;
+    step["qp_iters"] = log_i.total_qp_iters;
+    step["ls_alpha"] = log_i.last_step_alpha;
+    step["max_slack"] = log_i.max_slack;
 
     j_log.push_back(step);
   }

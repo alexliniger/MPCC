@@ -22,16 +22,21 @@ using mpcc::StateVector;
 
 bool generateLibraries(const std::string &configPath,
                        const std::string &modelPath,
-                       const std::string &outputPath, double Ts, int n_steps) {
+                       const std::string &outputPath, double Ts, int n_steps,
+                       IntegratorType integratorType, bool allIntegrators) {
   std::filesystem::create_directories(outputPath);
   std::cout << "Generating libraries to: " << outputPath
             << " (Steps: " << n_steps << ")..." << std::endl;
   ADDynamics ad_dyn(Ts, modelPath, outputPath);
 
-  std::cout << "  Generating RK4..." << std::endl;
-  ad_dyn.genLibraryIntegrator(IntegratorType::RK4, n_steps);
-  std::cout << "  Generating Euler..." << std::endl;
-  ad_dyn.genLibraryIntegrator(IntegratorType::ForwardEuler, n_steps);
+  if (allIntegrators || integratorType == IntegratorType::RK4) {
+    std::cout << "  Generating RK4..." << std::endl;
+    ad_dyn.genLibraryIntegrator(IntegratorType::RK4, n_steps);
+  }
+  if (allIntegrators || integratorType == IntegratorType::ForwardEuler) {
+    std::cout << "  Generating Euler..." << std::endl;
+    ad_dyn.genLibraryIntegrator(IntegratorType::ForwardEuler, n_steps);
+  }
 
   ad_dyn.genLibraryGetF();
   ad_dyn.genLibraryTireFront();
@@ -39,23 +44,10 @@ bool generateLibraries(const std::string &configPath,
 
   // Generate deterministic hash of codegen-relevant config fields and model
   // file
-  std::ifstream iConfig(configPath);
-  if (!iConfig.is_open()) {
-    std::cerr << "Error: Could not open config file for hashing: " << configPath
-              << std::endl;
-    return false;
-  }
-  json jsonConfig;
-  iConfig >> jsonConfig;
+  const json jsonConfig = mpcc::loadJsonFile(configPath);
   const uint64_t config_hash = mpcc::computeCodegenConfigHash(jsonConfig);
 
-  std::ifstream iModel(modelPath);
-  if (!iModel.is_open()) {
-    std::cerr << "Error: Could not open model file: " << modelPath << std::endl;
-    return false;
-  }
-  json jsonModel;
-  iModel >> jsonModel;
+  const json jsonModel = mpcc::loadJsonFile(modelPath);
   const uint64_t model_hash = mpcc::computeJsonHash(jsonModel);
 
   std::ofstream hashFile(outputPath + "/params_hash.txt");
@@ -125,6 +117,7 @@ int main(int argc, char **argv) {
   std::string modelPath = "";
   std::string outputPath = "";
   bool verify = false;
+  bool allIntegrators = false;
 
   IntegratorType verification_type = IntegratorType::RK4;
   int n_steps = 1;
@@ -142,6 +135,8 @@ int main(int argc, char **argv) {
       outputPath = argv[++i];
     } else if (arg == "--verify") {
       verify = true;
+    } else if (arg == "--all-integrators") {
+      allIntegrators = true;
     } else if (arg == "--integrator" && i + 1 < argc) {
       std::string int_str = argv[++i];
       if (int_str == "Euler" || int_str == "ForwardEuler") {
@@ -160,6 +155,7 @@ int main(int argc, char **argv) {
                 << "  --model PATH       Path to model.json\n"
                 << "  --output PATH      Directory for generated libraries\n"
                 << "  --integrator TYPE  RK4 or Euler\n"
+                << "  --all-integrators  Generate both RK4 and Euler libraries\n"
                 << "  --steps N          Integration steps\n"
                 << "  --verify           Run verification\n"
                 << "  --help             Show help\n";
@@ -174,28 +170,12 @@ int main(int argc, char **argv) {
     return 1;
   }
 
-  std::ifstream iConfig(configPath);
-  json jsonConfig;
-  iConfig >> jsonConfig;
+  const json jsonConfig = mpcc::loadJsonFile(configPath);
 
   if (modelPath.empty()) {
-    if (jsonConfig.contains("model_path")) {
-      std::string pathInConfig = jsonConfig["model_path"];
-      if (std::ifstream(pathInConfig).good()) {
-        modelPath = pathInConfig;
-      } else {
-        // If path starts with "Params/", strip it to use resolvePath helper
-        std::string prefix = "Params/";
-        if (pathInConfig.rfind(prefix, 0) == 0) {
-          modelPath = resolvePath(pathInConfig.substr(prefix.length()));
-        } else {
-          // Try resolving as given
-          modelPath = resolvePath(pathInConfig);
-        }
-      }
-    } else {
-      modelPath = resolvePath("model.json");
-    }
+    const std::string raw_model =
+        jsonConfig.value("model_path", std::string("Params/model.json"));
+    modelPath = mpcc::resolveProjectPath(configPath, raw_model);
   }
 
   if (modelPath.empty() || !std::ifstream(modelPath).good()) {
@@ -204,26 +184,9 @@ int main(int argc, char **argv) {
   }
 
   if (outputPath.empty()) {
-    // Determine project root from configPath to handle relative output paths
-    std::string projectRoot = "./";
-    if (configPath.rfind("../../Params/", 0) == 0) {
-      projectRoot = "../../";
-    } else if (configPath.rfind("../Params/", 0) == 0) {
-      projectRoot = "../";
-    }
-
-    if (jsonConfig.contains("adcodegen_path")) {
-      std::string pathInConfig = jsonConfig["adcodegen_path"];
-      // If path is relative, prepend project root
-      if (pathInConfig.length() > 0 && pathInConfig[0] != '/' &&
-          pathInConfig[0] != '.') {
-        outputPath = projectRoot + pathInConfig;
-      } else {
-        outputPath = pathInConfig;
-      }
-    } else {
-      outputPath = projectRoot + "Generated";
-    }
+    const std::string raw_out =
+        jsonConfig.value("adcodegen_path", std::string("Generated"));
+    outputPath = mpcc::resolveProjectPath(configPath, raw_out);
   }
 
   // Load defaults from config if not overridden by CLI
@@ -238,7 +201,7 @@ int main(int argc, char **argv) {
   }
 
   if (!generateLibraries(configPath, modelPath, outputPath, jsonConfig["Ts"],
-                         n_steps)) {
+                         n_steps, verification_type, allIntegrators)) {
     return 1;
   }
 

@@ -16,23 +16,73 @@
 
 #include "Config/params.h"
 
+#include <filesystem>
+#include <fstream>
 #include <iostream>
+#include <stdexcept>
 #include <string>
 
 namespace mpcc {
 
-Param::Param() {
-  std::cout << "Default initialization of model params" << std::endl;
+json loadJsonFile(const std::string &file) {
+  std::ifstream ifs(file);
+  if (!ifs.is_open()) {
+    throw std::runtime_error("Could not open JSON file: " + file);
+  }
+  try {
+    json j;
+    ifs >> j;
+    return j;
+  } catch (const json::parse_error &e) {
+    throw std::runtime_error("Failed to parse JSON file '" + file +
+                             "': " + std::string(e.what()));
+  }
 }
 
-Param::Param(std::string file) {
+std::string resolveProjectPath(const std::string &config_path,
+                               const std::string &raw_path) {
+  if (raw_path.empty()) {
+    return raw_path;
+  }
+  const std::filesystem::path raw(raw_path);
+  if (raw.is_absolute() || std::filesystem::exists(raw)) {
+    return raw_path;
+  }
+
+  // Walk upward from config_path's directory to find the project root (the
+  // ancestor containing "Params/" or matching raw_path directly).
+  std::filesystem::path dir =
+      std::filesystem::absolute(std::filesystem::path(config_path))
+          .parent_path();
+  std::filesystem::path params_root;
+  for (int depth = 0; depth < 6 && !dir.empty(); ++depth) {
+    const std::filesystem::path candidate = dir / raw;
+    if (std::filesystem::exists(candidate)) {
+      return candidate.lexically_normal().string();
+    }
+    if (params_root.empty() && dir.filename() == "Params") {
+      params_root = dir.parent_path();
+    }
+    const std::filesystem::path parent = dir.parent_path();
+    if (parent == dir) break;
+    dir = parent;
+  }
+
+  // Fallback for paths that do not exist yet (e.g. "Generated" output dir).
+  if (!params_root.empty()) {
+    return (params_root / raw).lexically_normal().string();
+  }
+  return (std::filesystem::path(config_path).parent_path() / raw)
+      .lexically_normal()
+      .string();
+}
+
+Param::Param(const std::string &file) {
   /////////////////////////////////////////////////////
   // Loading Model and Constraint Parameters //////////
   /////////////////////////////////////////////////////
 
-  std::ifstream iModel(file);
-  json jsonModel;
-  iModel >> jsonModel;
+  const json jsonModel = loadJsonFile(file);
   // Model Parameters
   Cm1 = jsonModel["Cm1"];
   Cm2 = jsonModel["Cm2"];
@@ -83,19 +133,11 @@ Param::Param(std::string file) {
   vx_zero = jsonModel["vx_zero"];
 }
 
-CostParam::CostParam() {
-  std::cout << "Default initialization of cost" << std::endl;
-}
-
-CostParam::CostParam(std::string file) {
+CostParam::CostParam(const std::string &file) {
   /////////////////////////////////////////////////////
   // Loading Cost Parameters //////////////////////////
   /////////////////////////////////////////////////////
-  // std::cout << "cost" << std::endl;
-
-  std::ifstream iCost(file);
-  json jsonCost;
-  iCost >> jsonCost;
+  const json jsonCost = loadJsonFile(file);
 
   q_c = jsonCost["qC"];
   q_l = jsonCost["qL"];
@@ -133,19 +175,11 @@ CostParam::CostParam(std::string file) {
   sc_lin_tire_f = jsonCost["sc_lin_tire_f"];
 }
 
-BoundsParam::BoundsParam() {
-  std::cout << "Default initialization of bounds" << std::endl;
-}
-
-BoundsParam::BoundsParam(std::string file) {
+BoundsParam::BoundsParam(const std::string &file) {
   /////////////////////////////////////////////////////
-  // Loading Cost Parameters //////////////////////////
+  // Loading Bounds Parameters ////////////////////////
   /////////////////////////////////////////////////////
-  // std::cout << "bounds" << std::endl;
-
-  std::ifstream iBounds(file);
-  json jsonBounds;
-  iBounds >> jsonBounds;
+  const json jsonBounds = loadJsonFile(file);
 
   lower_state_bounds.X_l = jsonBounds["Xl"];
   lower_state_bounds.Y_l = jsonBounds["Yl"];
@@ -182,19 +216,11 @@ BoundsParam::BoundsParam(std::string file) {
   upper_input_bounds.dVs_u = jsonBounds["dVsu"];
 }
 
-NormalizationParam::NormalizationParam() {
-  std::cout << "Default initialization of normalization" << std::endl;
-}
-
-NormalizationParam::NormalizationParam(std::string file) {
+NormalizationParam::NormalizationParam(const std::string &file) {
   /////////////////////////////////////////////////////
   // Loading Normalization Parameters /////////////////
   /////////////////////////////////////////////////////
-  // std::cout << "norm" << std::endl;
-
-  std::ifstream iNorm(file);
-  json jsonNorm;
-  iNorm >> jsonNorm;
+  const json jsonNorm = loadJsonFile(file);
 
   T_x.setIdentity();
   T_x(si_index.X, si_index.X) = jsonNorm["X"];

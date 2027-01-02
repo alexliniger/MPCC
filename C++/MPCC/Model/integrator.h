@@ -28,7 +28,7 @@ class Integrator {
   State EF(const State &x, const Input &u, double ts) const;
   State simTimeStep(const State &x, const Input &u, double ts) const;
 
-  Integrator();
+  Integrator() = delete;
   Integrator(double Ts, const PathToJson &path);
 
  private:

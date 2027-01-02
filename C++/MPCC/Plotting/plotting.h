@@ -19,7 +19,7 @@
 
 #include <httplib.h>
 
-#include <list>
+#include <string>
 #include <vector>
 
 #include <nlohmann/json.hpp>
@@ -33,12 +33,13 @@
 namespace mpcc {
 class Plotting {
  public:
-  void plotRun(const std::list<MPCReturn> &log, const TrackPos &track_xy) const;
+  void plotRun(const std::vector<MPCReturn> &log, const TrackPos &track_xy,
+               int port = 8080, const std::string &viz_html_path = "") const;
 
   Plotting(const PathToJson &path, const TrackFull &track);
 
  private:
-  nlohmann::json jsonLog(const std::list<MPCReturn> &log) const;
+  nlohmann::json jsonLog(const std::vector<MPCReturn> &log) const;
   nlohmann::json jsonTrack(const TrackPos &track_xy) const;
 
   BoostSplines track_;

@@ -34,7 +34,7 @@ class BoostSplines {
   double getLength() const;
   double projectOnSpline(const State &x) const;
 
-  BoostSplines();
+  BoostSplines() = delete;
   explicit BoostSplines(const PathToJson &path);
 
  private:
